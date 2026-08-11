@@ -20,6 +20,9 @@ explicitly replace it with newly downloaded data, run:
 
 All active comparisons use the common dates and initialization rules documented in
 [`BACKTEST_STANDARD.md`](BACKTEST_STANDARD.md).
+The current authoritative cross-model headline table is in
+[`STANDARDIZED_RESULTS.md`](STANDARDIZED_RESULTS.md); archived experiment headline
+numbers should not be mixed with it.
 
 See [`BEST_MODEL.md`](BEST_MODEL.md) for its selection evidence and limitations.
 

@@ -28,32 +28,27 @@ trend, inverse-volatility trend, dual momentum, volatility targeting, signal
 ensembles, full and partial dynamic cores, defensive rotation, relative core
 rotation, expanded technology sleeves, and a permanent SMH tilt.
 
-Using data available through August 10, 2026, the canonical backtest beginning
-February 1, 2008 had:
+Using the frozen snapshot through August 11, 2026 and the standardized June 2, 2008
+start/open convention:
 
 | Period/metric | Retained model | QQQ |
 |---|---:|---:|
-| Canonical full CAGR | 17.18% | 17.29% |
-| Canonical full Sharpe | 0.86 | 0.83 |
-| Canonical full maximum drawdown | -41.69% | -48.02% |
-
-The challenger comparison required every model to share the later June 2, 2008
-start date. On that exact common window:
-
-| Period/metric | Retained model | QQQ |
-|---|---:|---:|
-| Common-window full CAGR | 16.89% | 16.80% |
-| Common-window full Sharpe | 0.85 | 0.82 |
-| Common-window full maximum drawdown | -41.67% | -48.02% |
+| Full total return | 1,599.61% | 1,585.16% |
+| Full CAGR | 16.85% | 16.80% |
+| Full Sharpe | 0.85 | 0.82 |
+| Full maximum drawdown | -41.67% | -48.02% |
 | 2015-2019 CAGR | 16.62% | 16.25% |
 | 2020-2024 CAGR | 20.81% | 20.32% |
-| 2025-present CAGR | 33.07% | 23.84% |
+| 2025-present CAGR | 32.64% | 23.87% |
 
-The closest new challenger raised full CAGR to 17.67%, but worsened maximum
-drawdown to -42.63% and failed the precommitted requirement to dominate the
-incumbent in later periods. Its paired block-bootstrap 95% interval for annual
-mean-return advantage was -0.20% to +1.81%, which includes no advantage. It was
-not promoted.
+The adaptive challenger produced stronger point estimates—17.55% CAGR, 0.90 Sharpe,
+and -29.62% maximum drawdown—but its paired block-bootstrap 95% interval for annual
+mean-return advantage over QQQ was -3.26% to +3.52%. It remains a paper-tracked
+challenger rather than replacing the fixed model.
+
+Earlier archived headline tables used different start or first-return conventions.
+They remain preserved as experiment history but are not current comparison evidence.
+See `BACKTEST_STANDARD.md` for the binding reporting contract.
 
 ## Research foundation
 
@@ -71,14 +66,13 @@ momentum crashes, and machine-learning asset pricing:
 
 ## What this conclusion does not mean
 
-This is the strongest **defensible result in this project**, not a guarantee or a
-proven source of alpha. It trails QQQ by 0.11 percentage points of CAGR in the
-canonical full period and leads by only 0.09 points on the later common research
-window. Its case rests on modestly higher risk-adjusted performance and a smaller
-historical drawdown, not reliable market-beating return. The 2025-present result is
-short, and technology and semiconductor concentration remain substantial. Backtests
-cannot establish future profitability. Paper trade the unchanged rules for at least
-6-12 months before any real-money decision.
+This is the active **defensible baseline**, not a guarantee or a proven source of
+alpha. It leads QQQ by only 0.05 percentage points of standardized full-period CAGR.
+Its case rests on modestly higher risk-adjusted performance and a smaller historical
+drawdown, not reliable market-beating return. The 2025-present result is short, and
+technology and semiconductor concentration remain substantial. Backtests cannot
+establish future profitability. Paper trade the unchanged rules and the adaptive
+challenger side by side for at least 6-12 months before any real-money decision.
 
 News and earnings signals were not added because a credible historical test needs
 point-in-time analyst expectations, revision histories, exact timestamps, and
