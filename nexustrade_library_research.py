@@ -24,6 +24,7 @@ from portfolio_model import (
     build_monthly_weights,
 )
 from research_models import combine_weight_sets
+from research_strategies import paired_block_bootstrap, rolling_advantage_summary
 
 
 OUTPUT_DIR = Path(__file__).resolve().parent / "research" / "nexustrade"
@@ -260,12 +261,42 @@ def main() -> None:
     )
     stress_rows.append({"scenario": "10 bps + 1-day delay", **extended_metrics(delayed["strategy_return"])})
 
+    bootstrap = paired_block_bootstrap(
+        returns_by_model[selected],
+        returns_by_model["incumbent_75_25"],
+    )
+    rolling_three = rolling_advantage_summary(
+        returns_by_model[selected],
+        returns_by_model["incumbent_75_25"],
+        window_days=756,
+    )
+    rolling_five = rolling_advantage_summary(
+        returns_by_model[selected],
+        returns_by_model["incumbent_75_25"],
+        window_days=1260,
+    )
+    robustness_rows = [
+        {"diagnostic": "bootstrap", "metric": key, "value": value}
+        for key, value in bootstrap.items()
+    ]
+    robustness_rows.extend(
+        {"diagnostic": "rolling_3y", "metric": key, "value": value}
+        for key, value in rolling_three.items()
+    )
+    robustness_rows.extend(
+        {"diagnostic": "rolling_5y", "metric": key, "value": value}
+        for key, value in rolling_five.items()
+    )
+
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     results.to_csv(OUTPUT_DIR / "candidate_metrics.csv", index=False)
     ranking.to_csv(OUTPUT_DIR / "selection_ranking.csv", index=False)
     pd.DataFrame(promotion_rows).to_csv(OUTPUT_DIR / "candidate_promotion_gates.csv", index=False)
     pd.DataFrame(returns_by_model).to_csv(OUTPUT_DIR / "candidate_daily_returns.csv", index_label="Date")
     pd.DataFrame(stress_rows).to_csv(OUTPUT_DIR / "selected_execution_stress.csv", index=False)
+    pd.DataFrame(robustness_rows).to_csv(
+        OUTPUT_DIR / "selected_vs_incumbent_robustness.csv", index=False
+    )
 
     display = results[results["period"].isin(["validation", "confirmation", "quarantine", "full"])].copy()
     display["CAGR"] = display["cagr"].map(lambda value: f"{value * 100:.2f}%")
@@ -285,6 +316,24 @@ def main() -> None:
     stress_display["Sharpe"] = stress_display["sharpe"].map(lambda value: f"{value:.2f}")
     stress_display["Max DD"] = stress_display["max_drawdown"].map(lambda value: f"{value * 100:.2f}%")
     print(stress_display[["scenario", "CAGR", "Sharpe", "Max DD"]].to_string(index=False))
+    print("\nSELECTED VS INCUMBENT UNCERTAINTY")
+    print(
+        "Bootstrap annual mean-return difference 95% interval: "
+        f"{bootstrap['annual_mean_diff_p025'] * 100:.2f}% to "
+        f"{bootstrap['annual_mean_diff_p975'] * 100:.2f}%"
+    )
+    print(
+        "Bootstrap Sharpe difference 95% interval: "
+        f"{bootstrap['sharpe_diff_p025']:.2f} to {bootstrap['sharpe_diff_p975']:.2f}"
+    )
+    print(
+        f"Rolling 3-year windows won: {rolling_three['win_rate'] * 100:.1f}% | "
+        f"median CAGR difference {rolling_three['median_cagr_difference'] * 100:.2f}%"
+    )
+    print(
+        f"Rolling 5-year windows won: {rolling_five['win_rate'] * 100:.1f}% | "
+        f"median CAGR difference {rolling_five['median_cagr_difference'] * 100:.2f}%"
+    )
     print(f"\nArtifacts saved under: {OUTPUT_DIR}")
 
 

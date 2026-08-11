@@ -1,0 +1,6 @@
+model,passes_strict_incumbent_gate
+annual_50_upro_50_gld,False
+incumbent_75_plus_25_upro_gld,False
+qqq_sma_50_200,False
+qqq_trend_filtered_rsi,False
+monthly_60_spy_25_qqq_15_iwm,False

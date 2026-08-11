@@ -53,3 +53,36 @@ The only follow-up admitted is a single, pre-specified incorporation test: alloc
 75% to the incumbent model and 25% to the annually rebalanced UPRO/GLD portfolio.
 This caps UPRO at 12.5% of capital. Because the underlying tactic's later history has
 now been viewed, this is sequential exploration, not a new pristine holdout test.
+
+## Capped-satellite result and decision
+
+The 75% incumbent / 25% annual UPRO-GLD blend held 12.5% UPRO and 12.5% GLD while
+retaining 75% of the existing model. On the 2010-present common window it produced:
+
+| Metric | Capped satellite | Incumbent |
+|---|---:|---:|
+| CAGR | 20.03% | 18.95% |
+| Sharpe | 0.98 | 0.96 |
+| Sortino | 1.37 | 1.34 |
+| Maximum drawdown | -33.92% | -32.90% |
+
+It improved return and the point estimates of risk-adjusted performance, but worsened
+maximum drawdown by 1.02 percentage points and therefore failed the frozen strict
+gate. At 50 basis points of one-way cost it retained 19.68% CAGR; with a one-day delay
+it produced 19.84% CAGR and a -34.50% drawdown.
+
+Paired 21-session block bootstrap showed a 95% interval of -0.56% to +2.43% for its
+annual mean-return advantage and -0.06 to +0.09 for its Sharpe advantage. Both include
+zero. It won 72.0% of rolling three-year and 82.5% of rolling five-year windows, but
+median CAGR advantages were only 0.42% and 0.57%.
+
+Decision: do not merge it into the best-model branch. It is the only library-derived
+candidate worth shadow paper trading, with no real money and no parameter changes.
+Its 12.5% UPRO position still introduces daily-reset leverage, and the available UPRO
+history begins after the 2008 financial crisis.
+
+Run this research from its branch with:
+
+```powershell
+.\.venv\Scripts\python.exe .\nexustrade_library_research.py
+```
