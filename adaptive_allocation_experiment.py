@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from backtest_engine import (
-    backtest_portfolio,
+    CANONICAL_EVALUATION_START,
+    backtest_from_start,
     completed_asset_trades,
-    download_market_data,
     equal_weight_buy_hold_returns,
+    load_market_data_snapshot,
+    open_to_open_returns,
     performance_metrics,
     regime_performance,
     rolling_cagr_comparison,
@@ -26,6 +29,7 @@ from portfolio_model import (
     compute_signals,
 )
 from run_backtest import (
+    SNAPSHOT_DIR,
     comparison_row,
     print_detailed_results,
     print_execution_stress,
@@ -228,17 +232,36 @@ def promotion_checks(
     return checks
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--refresh-data",
+        action="store_true",
+        help="Replace the shared frozen market snapshot before running.",
+    )
+    return parser.parse_args()
+
+
 def main() -> None:
-    print("Downloading adjusted daily data for adaptive allocation research...")
-    download_assets = sorted(set([*ALL_ASSETS, "SPY", "XLK"]))
-    opens, closes = download_market_data(download_assets, start="2007-01-01")
+    args = parse_args()
+    download_assets = {CASH_TICKER, "SPY"}
+    for universe in UNIVERSES.values():
+        download_assets.update(universe)
+    opens, closes = load_market_data_snapshot(
+        sorted(download_assets),
+        start="2007-01-01",
+        snapshot_dir=SNAPSHOT_DIR,
+        refresh=args.refresh_data,
+    )
     adaptive, adaptive_start = build_adaptive_weights(closes)
     incumbent_sleeve, incumbent_start = build_monthly_weights(
         closes.reindex(columns=[*TACTICAL_ASSETS, CASH_TICKER]),
         TACTICAL_ASSETS,
         CORE_TACTICAL_CONFIGS["tech"],
     )
-    evaluation_start = max(adaptive_start, incumbent_start)
+    evaluation_start = max(
+        adaptive_start, incumbent_start, CANONICAL_EVALUATION_START
+    )
     weights = {
         "incumbent_75_25": blend_core_and_tactical_weights(
             incumbent_sleeve, "QQQ", 0.75
@@ -250,22 +273,26 @@ def main() -> None:
         "adaptive_stop": apply_tactical_trailing_stop(adaptive, closes).loc[evaluation_start:],
     }
     results = {
-        model: backtest_portfolio(
-            opens.reindex(index=target.index, columns=target.columns), target, COST_BPS
+        model: backtest_from_start(
+            opens.reindex(index=target.index, columns=target.columns),
+            target,
+            evaluation_start,
+            COST_BPS,
         )
         for model, target in weights.items()
     }
-    qqq_returns = opens["QQQ"].loc[evaluation_start:].pct_change(fill_method=None).fillna(0.0)
-    spy_returns = opens["SPY"].loc[evaluation_start:].pct_change(fill_method=None).fillna(0.0)
+    qqq_returns = open_to_open_returns(opens["QQQ"], evaluation_start)
+    spy_returns = open_to_open_returns(opens["SPY"], evaluation_start)
     original_weights, _ = build_monthly_weights(
         closes.reindex(columns=[*UNIVERSES["tech"], CASH_TICKER]),
         UNIVERSES["tech"],
         CONFIGS["tech"],
     )
     original_weights = original_weights.loc[evaluation_start:]
-    original_result = backtest_portfolio(
+    original_result = backtest_from_start(
         opens.reindex(index=original_weights.index, columns=original_weights.columns),
         original_weights,
+        evaluation_start,
         COST_BPS,
     )
     equal_weight_returns = equal_weight_buy_hold_returns(
@@ -326,15 +353,19 @@ def main() -> None:
     for model in ("adaptive", "adaptive_stop"):
         target = weights[model]
         for cost in (0.0, 10.0, 25.0, 50.0):
-            stressed = backtest_portfolio(
-                opens.reindex(index=target.index, columns=target.columns), target, cost
+            stressed = backtest_from_start(
+                opens.reindex(index=target.index, columns=target.columns),
+                target,
+                evaluation_start,
+                cost,
             )
             stress_rows.append(
                 {"model": model, "scenario": f"{cost:.0f} bps", **performance_metrics(stressed["strategy_return"])}
             )
-        delayed = backtest_portfolio(
+        delayed = backtest_from_start(
             opens.reindex(index=target.index, columns=target.columns),
             target,
+            evaluation_start,
             COST_BPS,
             execution_delay_days=1,
         )
