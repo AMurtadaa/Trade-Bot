@@ -84,6 +84,19 @@ Run them with:
 .\.venv\Scripts\python.exe -m unittest discover -s .\tests
 ```
 
+### `research_strategies.py` - frozen challenger comparison
+
+This script compares pre-specified trend, dual-momentum, ensemble, and
+volatility-controlled challengers without using the 2020-present holdout to select
+the winner:
+
+```powershell
+.\.venv\Scripts\python.exe .\research_strategies.py
+```
+
+The complete protocol, primary research sources, rejected experiments, and holdout
+rules are recorded in [`RESEARCH.md`](RESEARCH.md).
+
 ### `data/` - generated results
 
 For each portfolio, the program generates:
