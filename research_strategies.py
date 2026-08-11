@@ -362,7 +362,7 @@ def evaluate_profile(
     )
 
     print(f"\n{'=' * 96}")
-    print(f"{profile_name.upper()} RESEARCH | benchmark {profile.benchmark} | selected without holdout: {selected}")
+    print(f"{profile_name.upper()} RESEARCH | benchmark {profile.benchmark} | selected through 2019: {selected}")
     print(f"{'=' * 96}")
     display = results[
         results["period"].isin(["validation", "confirmation", "quarantine", "full"])
@@ -371,7 +371,7 @@ def evaluate_profile(
     display["Sharpe"] = display["sharpe"].map(lambda value: f"{value:.2f}")
     display["Max DD"] = display["max_drawdown"].map(lambda value: f"{value * 100:.2f}%")
     print(display[["model", "period", "CAGR", "Sharpe", "Max DD"]].to_string(index=False))
-    print(f"\nHOLDOUT GATE: {'PASS' if passed_holdout else 'FAIL'}")
+    print(f"\nPROMOTION GATE: {'PASS' if passed_holdout else 'FAIL'}")
     latest = candidates[selected].iloc[-1]
     print("Latest selected-model allocation:")
     for ticker, weight in latest[latest.gt(0.0001)].sort_values(ascending=False).items():

@@ -106,6 +106,18 @@ sequential research. The second experiment must beat the benchmark separately in
 2020-2024 and 2025-present CAGR and Sharpe, and improve full-period drawdown. No
 parameters will be tuned after those results are viewed.
 
+## Second experiment result
+
+- Balanced again selected the existing baseline through 2019 and again failed the
+  later-period promotion gate. No dynamic balanced core is accepted.
+- Growth selected volatility targeting through 2019, but it failed confirmation:
+  2020-2024 CAGR was 12.10% versus QQQ's 20.32%, with a lower Sharpe as well.
+- Full and half trend overlays substantially reduced drawdown, but the return cost
+  was large. Relative and defensive core rotation also failed to improve the current
+  model consistently across validation, confirmation, and quarantine periods.
+- The evidence therefore rejects rotating the 75% core with these slow signals. The
+  core remains permanent in the next experiment.
+
 ## Why news and earnings are not in this version
 
 Earnings-surprise and news-sentiment studies can use point-in-time announcement
