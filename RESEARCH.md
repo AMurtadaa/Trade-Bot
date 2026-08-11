@@ -80,6 +80,32 @@ full-period maximum drawdown.
 The exact metrics and daily returns are retained under `research/` rather than
 discarding losing experiments.
 
+## Frozen second experiment: dynamic core
+
+The first experiment showed that the existing 75/25 model remained the strongest
+pre-2020 selection. The next independent hypothesis directly tests whether the 75%
+core should respond to the market instead of remaining permanent. These variants
+were committed before their results were run:
+
+1. Put the entire 75% core in its benchmark only when it passes absolute trend and
+   the BIL momentum hurdle; otherwise hold that core in BIL.
+2. Keep half of the core permanent and apply the same trend rule to the other half.
+3. Rotate the core among its benchmark, IEF, and GLD using the same dual-momentum
+   rule.
+4. Rotate the core into the single strongest regional/growth ETF passing both
+   filters.
+5. Hold the strongest two regional/growth ETFs with capped inverse-volatility
+   sizing.
+6. Apply the profile's already-specified volatility target to the existing baseline,
+   with no leverage.
+
+Every variant retains the existing independent 25% tactical sleeve. Selection still
+uses only data through 2019. Because aggregate 2020-present results were viewed after
+the first experiment, that interval is no longer described as pristine for this
+sequential research. The second experiment must beat the benchmark separately in
+2020-2024 and 2025-present CAGR and Sharpe, and improve full-period drawdown. No
+parameters will be tuned after those results are viewed.
+
 ## Why news and earnings are not in this version
 
 Earnings-surprise and news-sentiment studies can use point-in-time announcement
@@ -90,4 +116,3 @@ source would create look-ahead, survivorship, timestamp, and publication-selecti
 bias. SEC EDGAR is authoritative for filing text and timestamps, but it does not
 provide analyst consensus surprises. Such a model belongs in a separate research
 track only after the required historical data are available.
-

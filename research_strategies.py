@@ -24,6 +24,7 @@ from research_models import (
     blend_with_core,
     build_rotation_weights,
     combine_weight_sets,
+    permanent_asset_weights,
 )
 
 
@@ -33,6 +34,8 @@ DEVELOPMENT_END = pd.Timestamp("2014-12-31")
 VALIDATION_START = pd.Timestamp("2015-01-01")
 VALIDATION_END = pd.Timestamp("2019-12-31")
 HOLDOUT_START = pd.Timestamp("2020-01-01")
+CONFIRMATION_END = pd.Timestamp("2024-12-31")
+QUARANTINE_START = pd.Timestamp("2025-01-01")
 
 
 @dataclass(frozen=True)
@@ -83,6 +86,19 @@ def _baseline_weights(
     )
 
 
+def _baseline_sleeve(
+    profile_name: str,
+    closes: pd.DataFrame,
+) -> tuple[pd.DataFrame, pd.Timestamp]:
+    old_profile = "diversified" if profile_name == "balanced" else "tech"
+    sleeve_assets = TACTICAL_UNIVERSES[old_profile]
+    return build_monthly_weights(
+        closes.reindex(columns=[*sleeve_assets, CASH_TICKER]),
+        sleeve_assets,
+        CORE_TACTICAL_CONFIGS[old_profile],
+    )
+
+
 def build_candidates(
     profile_name: str,
     closes: pd.DataFrame,
@@ -122,6 +138,67 @@ def build_candidates(
     core_ensemble = blend_with_core(ensemble, profile.benchmark, core_weight=0.50)
     baseline, baseline_start = _baseline_weights(profile_name, closes)
 
+    # Second frozen family: manage the 75% core directly while preserving the
+    # original 25% sleeve as an independent component.
+    original_sleeve, sleeve_start = _baseline_sleeve(profile_name, closes)
+    permanent_core = permanent_asset_weights(closes.index, profile.benchmark)
+    core_trend, core_trend_start = build_rotation_weights(
+        closes,
+        [profile.benchmark],
+        RotationConfig(top_n=1, sizing="equal"),
+    )
+    half_dynamic_core = combine_weight_sets(
+        [permanent_core, core_trend],
+        [0.50, 0.50],
+    )
+    defensive_core, defensive_start = build_rotation_weights(
+        closes,
+        [profile.benchmark, "IEF", "GLD"],
+        RotationConfig(top_n=1, sizing="equal"),
+    )
+    relative_assets = (
+        ["SPY", "QQQ", "EFA", "EEM"]
+        if profile_name == "balanced"
+        else ["QQQ", "XLK", "SMH", "IGV"]
+    )
+    relative_core_top_one, relative_one_start = build_rotation_weights(
+        closes,
+        relative_assets,
+        RotationConfig(top_n=1, sizing="equal"),
+    )
+    relative_core_top_two, relative_two_start = build_rotation_weights(
+        closes,
+        relative_assets,
+        RotationConfig(
+            top_n=2,
+            sizing="inverse_volatility",
+            max_weight=0.60,
+        ),
+    )
+
+    dynamic_core_candidates = {
+        "dynamic_core_full_trend": combine_weight_sets(
+            [core_trend, original_sleeve], [0.75, 0.25]
+        ),
+        "dynamic_core_half_trend": combine_weight_sets(
+            [half_dynamic_core, original_sleeve], [0.75, 0.25]
+        ),
+        "dynamic_core_defensive_rotation": combine_weight_sets(
+            [defensive_core, original_sleeve], [0.75, 0.25]
+        ),
+        "dynamic_core_relative_top1": combine_weight_sets(
+            [relative_core_top_one, original_sleeve], [0.75, 0.25]
+        ),
+        "dynamic_core_relative_top2": combine_weight_sets(
+            [relative_core_top_two, original_sleeve], [0.75, 0.25]
+        ),
+        "baseline_volatility_target": apply_volatility_target(
+            baseline,
+            closes,
+            target_volatility=profile.target_volatility,
+        ),
+    }
+
     candidates = {
         "baseline_75_25": baseline,
         "trend_equal": trend_equal,
@@ -130,12 +207,18 @@ def build_candidates(
         "dual_momentum_vol_target": volatility_targeted,
         "trend_momentum_ensemble": ensemble,
         "core_50_ensemble_50": core_ensemble,
+        **dynamic_core_candidates,
     }
     evaluation_start = max(
         baseline_start,
         trend_start,
         risk_start,
         momentum_start,
+        sleeve_start,
+        core_trend_start,
+        defensive_start,
+        relative_one_start,
+        relative_two_start,
         pd.Timestamp("2008-01-01"),
     )
     return candidates, evaluation_start
@@ -161,6 +244,8 @@ def evaluate_profile(
         "development": (evaluation_start, DEVELOPMENT_END),
         "validation": (VALIDATION_START, VALIDATION_END),
         "holdout": (HOLDOUT_START, evaluation_end),
+        "confirmation": (HOLDOUT_START, CONFIRMATION_END),
+        "quarantine": (QUARANTINE_START, evaluation_end),
         "full": (evaluation_start, evaluation_end),
     }
 
@@ -239,12 +324,28 @@ def evaluate_profile(
     benchmark_holdout = results[
         results["model"].eq("benchmark_buy_hold") & results["period"].eq("holdout")
     ].iloc[0]
+    selected_confirmation = results[
+        results["model"].eq(selected) & results["period"].eq("confirmation")
+    ].iloc[0]
+    benchmark_confirmation = results[
+        results["model"].eq("benchmark_buy_hold") & results["period"].eq("confirmation")
+    ].iloc[0]
+    selected_quarantine = results[
+        results["model"].eq(selected) & results["period"].eq("quarantine")
+    ].iloc[0]
+    benchmark_quarantine = results[
+        results["model"].eq("benchmark_buy_hold") & results["period"].eq("quarantine")
+    ].iloc[0]
 
     # A selected backtest is promoted only if the untouched period confirms both
     # return and risk-adjusted improvement and full-history drawdown is smaller.
     passed_holdout = bool(
         selected_holdout["cagr"] > benchmark_holdout["cagr"]
         and selected_holdout["sharpe"] > benchmark_holdout["sharpe"]
+        and selected_confirmation["cagr"] > benchmark_confirmation["cagr"]
+        and selected_confirmation["sharpe"] > benchmark_confirmation["sharpe"]
+        and selected_quarantine["cagr"] > benchmark_quarantine["cagr"]
+        and selected_quarantine["sharpe"] > benchmark_quarantine["sharpe"]
         and selected_full["max_drawdown"] > benchmark_full["max_drawdown"]
     )
 
@@ -263,7 +364,9 @@ def evaluate_profile(
     print(f"\n{'=' * 96}")
     print(f"{profile_name.upper()} RESEARCH | benchmark {profile.benchmark} | selected without holdout: {selected}")
     print(f"{'=' * 96}")
-    display = results[results["period"].isin(["validation", "holdout", "full"])].copy()
+    display = results[
+        results["period"].isin(["validation", "confirmation", "quarantine", "full"])
+    ].copy()
     display["CAGR"] = display["cagr"].map(lambda value: f"{value * 100:.2f}%")
     display["Sharpe"] = display["sharpe"].map(lambda value: f"{value:.2f}")
     display["Max DD"] = display["max_drawdown"].map(lambda value: f"{value * 100:.2f}%")
@@ -307,4 +410,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

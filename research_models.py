@@ -152,6 +152,11 @@ def combine_weight_sets(
     return combined.div(combined.sum(axis=1), axis=0)
 
 
+def permanent_asset_weights(index: pd.DatetimeIndex, ticker: str) -> pd.DataFrame:
+    """Create a fully invested permanent holding for use as an ensemble component."""
+    return pd.DataFrame({ticker: 1.0, CASH_TICKER: 0.0}, index=index)
+
+
 def blend_with_core(
     tactical_weights: pd.DataFrame,
     core_ticker: str,
@@ -205,4 +210,3 @@ def apply_volatility_target(
         adjusted.loc[date, CASH_TICKER] = 1.0 - adjusted.loc[date, risky_columns].sum()
 
     return adjusted.where(rebalance).ffill().fillna(0.0)
-

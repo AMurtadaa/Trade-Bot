@@ -9,6 +9,7 @@ from research_models import (
     apply_volatility_target,
     build_rotation_weights,
     combine_weight_sets,
+    permanent_asset_weights,
 )
 
 
@@ -44,6 +45,13 @@ class ResearchModelTests(unittest.TestCase):
         self.assertAlmostEqual(float(result.iloc[0]["A"]), 0.25)
         self.assertAlmostEqual(float(result.iloc[0]["B"]), 0.75)
 
+    def test_permanent_asset_weights_are_fully_invested(self):
+        dates = pd.date_range("2025-01-01", periods=3, freq="B")
+        weights = permanent_asset_weights(dates, "QQQ")
+        self.assertTrue(np.allclose(weights.sum(axis=1), 1.0))
+        self.assertTrue(np.allclose(weights["QQQ"], 1.0))
+        self.assertTrue(np.allclose(weights[CASH_TICKER], 0.0))
+
     def test_volatility_target_never_adds_leverage(self):
         dates = pd.date_range("2022-01-03", periods=180, freq="B")
         alternating = np.where(np.arange(len(dates)) % 2 == 0, 1.10, 0.90)
@@ -65,4 +73,3 @@ class ResearchModelTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
