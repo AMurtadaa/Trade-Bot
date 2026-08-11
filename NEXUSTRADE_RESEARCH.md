@@ -36,3 +36,20 @@ utility in both later periods.
 - RSI alone is excluded because NexusTrade's own recipe calls it one of the weakest
   single indicators; only its explicitly suggested trend-filtered version is tested.
 
+## First library comparison result
+
+- Annual 50% UPRO / 50% GLD was selected using 2010-2019 data. On the full common
+  window it produced 21.87% CAGR versus 18.95% for the incumbent, but Sharpe was
+  lower (0.93 versus 0.96) and maximum drawdown was materially worse (-41.53% versus
+  -32.90%). It failed the strict promotion gate.
+- QQQ 50/200 SMA switching, trend-filtered RSI, and monthly 60/25/15
+  SPY/QQQ/IWM all had lower full CAGR than the incumbent.
+- The non-promotable present-day Magnificent Seven control produced 37.26% CAGR but
+  suffered a -49.13% drawdown. Its universe embeds hindsight and survivorship bias.
+- The annual UPRO/GLD result was insensitive to the tested transaction-cost range
+  because it traded very infrequently; a one-day delay slightly worsened drawdown.
+
+The only follow-up admitted is a single, pre-specified incorporation test: allocate
+75% to the incumbent model and 25% to the annually rebalanced UPRO/GLD portfolio.
+This caps UPRO at 12.5% of capital. Because the underlying tactic's later history has
+now been viewed, this is sequential exploration, not a new pristine holdout test.
