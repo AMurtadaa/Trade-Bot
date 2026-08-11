@@ -23,6 +23,7 @@ from portfolio_model import (
     blend_core_and_tactical_weights,
     build_monthly_weights,
 )
+from research_models import combine_weight_sets
 
 
 OUTPUT_DIR = Path(__file__).resolve().parent / "research" / "nexustrade"
@@ -118,12 +119,26 @@ def main() -> None:
         index,
         {ticker: 1.0 / 7.0 for ticker in ["AAPL", "MSFT", "GOOGL", "AMZN", "NVDA", "META", "TSLA"]},
     )
+    annual_mask = scheduled_rebalances(index, "annual")
+    capped_upro_gld_satellite = combine_weight_sets(
+        [incumbent, annual_upro_gld],
+        [0.75, 0.25],
+    )
+    satellite_mask = annual_mask | capped_upro_gld_satellite.ne(
+        capped_upro_gld_satellite.shift()
+    ).any(axis=1)
 
     candidates: dict[str, tuple[pd.DataFrame, pd.Series | None, bool, pd.Timestamp]] = {
         "incumbent_75_25": (incumbent, None, True, EVALUATION_START),
         "annual_50_upro_50_gld": (
             annual_upro_gld,
-            scheduled_rebalances(index, "annual"),
+            annual_mask,
+            True,
+            EVALUATION_START,
+        ),
+        "incumbent_75_plus_25_upro_gld": (
+            capped_upro_gld_satellite,
+            satellite_mask,
             True,
             EVALUATION_START,
         ),
@@ -206,6 +221,23 @@ def main() -> None:
         and utility(selected_rows.loc["quarantine"]) > utility(incumbent_rows.loc["quarantine"])
     )
 
+    promotion_rows = []
+    for name, (_, _, promotable, _) in candidates.items():
+        if name == "incumbent_75_25" or not promotable:
+            continue
+        model_rows = results[results["model"].eq(name)].set_index("period")
+        model_passes = bool(
+            model_rows.loc["full", "cagr"] > incumbent_rows.loc["full", "cagr"]
+            and model_rows.loc["full", "sharpe"] > incumbent_rows.loc["full", "sharpe"]
+            and model_rows.loc["full", "max_drawdown"]
+            >= incumbent_rows.loc["full", "max_drawdown"]
+            and utility(model_rows.loc["confirmation"])
+            > utility(incumbent_rows.loc["confirmation"])
+            and utility(model_rows.loc["quarantine"])
+            > utility(incumbent_rows.loc["quarantine"])
+        )
+        promotion_rows.append({"model": name, "passes_strict_incumbent_gate": model_passes})
+
     stress_rows = []
     selected_weights, selected_mask, _, selected_start = candidates[selected]
     for cost in (0.0, 10.0, 25.0, 50.0):
@@ -231,6 +263,7 @@ def main() -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     results.to_csv(OUTPUT_DIR / "candidate_metrics.csv", index=False)
     ranking.to_csv(OUTPUT_DIR / "selection_ranking.csv", index=False)
+    pd.DataFrame(promotion_rows).to_csv(OUTPUT_DIR / "candidate_promotion_gates.csv", index=False)
     pd.DataFrame(returns_by_model).to_csv(OUTPUT_DIR / "candidate_daily_returns.csv", index_label="Date")
     pd.DataFrame(stress_rows).to_csv(OUTPUT_DIR / "selected_execution_stress.csv", index=False)
 
@@ -244,6 +277,8 @@ def main() -> None:
     print(display[["model", "promotable", "period", "CAGR", "Sharpe", "Sortino", "Max DD", "Worst Year"]].to_string(index=False))
     print(f"\nSelected using development + validation only: {selected}")
     print(f"STRICT INCUMBENT PROMOTION GATE: {'PASS' if passes else 'FAIL'}")
+    print("\nALL REPRODUCIBLE CANDIDATE GATES")
+    print(pd.DataFrame(promotion_rows).to_string(index=False))
     print("\nSELECTED EXECUTION STRESS")
     stress_display = pd.DataFrame(stress_rows)
     stress_display["CAGR"] = stress_display["cagr"].map(lambda value: f"{value * 100:.2f}%")
