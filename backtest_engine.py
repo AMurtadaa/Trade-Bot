@@ -78,6 +78,7 @@ def backtest_portfolio(
     weights: pd.DataFrame,
     cost_bps: float,
     execution_delay_days: int = 0,
+    rebalance_mask: pd.Series | None = None,
 ) -> pd.DataFrame:
     """Simulate holdings that drift between target-weight rebalance dates."""
     if execution_delay_days < 0:
@@ -89,6 +90,14 @@ def backtest_portfolio(
         effective_weights.sum(axis=1).gt(0), 1.0
     )
     effective_weights = effective_weights.div(effective_weights.sum(axis=1), axis=0)
+    effective_rebalance = None
+    if rebalance_mask is not None:
+        effective_rebalance = (
+            rebalance_mask.reindex(weights.index)
+            .shift(execution_delay_days)
+            .fillna(False)
+            .astype(bool)
+        )
 
     gross_returns = np.zeros(len(weights), dtype=float)
     net_returns = np.zeros(len(weights), dtype=float)
@@ -113,7 +122,12 @@ def backtest_portfolio(
 
         target = effective_weights.iloc[index].to_numpy(dtype=float)
         previous_target = effective_weights.iloc[index - 1].to_numpy(dtype=float)
-        if not np.allclose(target, previous_target, atol=1e-12, rtol=0.0):
+        should_rebalance = (
+            bool(effective_rebalance.iloc[index])
+            if effective_rebalance is not None
+            else not np.allclose(target, previous_target, atol=1e-12, rtol=0.0)
+        )
+        if should_rebalance:
             current_weights = holdings / pretrade_value
             turnover = 0.5 * float(np.abs(target - current_weights).sum())
             cost_dollars = pretrade_value * turnover * (cost_bps / 10_000.0)
