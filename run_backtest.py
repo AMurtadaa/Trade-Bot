@@ -8,10 +8,12 @@ from pathlib import Path
 import pandas as pd
 
 from backtest_engine import (
-    backtest_portfolio,
+    CANONICAL_EVALUATION_START,
+    backtest_from_start,
     completed_asset_trades,
-    download_market_data,
     equal_weight_buy_hold_returns,
+    load_market_data_snapshot,
+    open_to_open_returns,
     performance_metrics,
     regime_performance,
     rolling_cagr_comparison,
@@ -32,6 +34,7 @@ from portfolio_model import (
 
 
 OUTPUT_DIR = Path(__file__).resolve().parent / "data"
+SNAPSHOT_DIR = OUTPUT_DIR / "market_snapshot"
 COST_STRESS_BPS = (0.0, 10.0, 25.0, 50.0)
 
 
@@ -115,7 +118,9 @@ def print_execution_stress(
 ) -> None:
     rows = []
     for cost_bps in COST_STRESS_BPS:
-        result = backtest_portfolio(opens, weights, cost_bps=cost_bps)
+        result = backtest_from_start(
+            opens, weights, evaluation_start, cost_bps=cost_bps
+        )
         metrics = performance_metrics(result.loc[evaluation_start:, "strategy_return"])
         rows.append(
             {
@@ -126,9 +131,10 @@ def print_execution_stress(
             }
         )
 
-    delayed = backtest_portfolio(
+    delayed = backtest_from_start(
         opens,
         weights,
+        evaluation_start,
         cost_bps=default_cost_bps,
         execution_delay_days=1,
     )
@@ -161,14 +167,17 @@ def run_profile(
 
     sleeve_assets = TACTICAL_UNIVERSES[profile]
     sleeve_required = sleeve_assets + [CASH_TICKER]
-    sleeve_weights, evaluation_start = build_monthly_weights(
+    sleeve_weights, signal_start = build_monthly_weights(
         closes.reindex(columns=sleeve_required), sleeve_assets, config
     )
+    evaluation_start = max(signal_start, CANONICAL_EVALUATION_START)
     core_tactical_weights = blend_core_and_tactical_weights(
         sleeve_weights, core_ticker, CORE_WEIGHT
     )
     primary_opens = opens.reindex(columns=core_tactical_weights.columns)
-    primary_results = backtest_portfolio(primary_opens, core_tactical_weights, config.cost_bps)
+    primary_results = backtest_from_start(
+        primary_opens, core_tactical_weights, evaluation_start, config.cost_bps
+    )
 
     # Preserve the original all-tactical model as a transparent comparison.
     old_assets = UNIVERSES[profile]
@@ -176,18 +185,26 @@ def run_profile(
     tactical_weights, _ = build_monthly_weights(
         closes.reindex(columns=old_assets + [CASH_TICKER]), old_assets, old_config
     )
-    tactical_results = backtest_portfolio(
-        opens.reindex(columns=tactical_weights.columns), tactical_weights, config.cost_bps
+    tactical_results = backtest_from_start(
+        opens.reindex(columns=tactical_weights.columns),
+        tactical_weights,
+        evaluation_start,
+        config.cost_bps,
     )
 
-    core_returns = opens[core_ticker].pct_change(fill_method=None).fillna(0.0)
-    spy_returns = opens["SPY"].pct_change(fill_method=None).fillna(0.0)
+    core_returns = open_to_open_returns(opens[core_ticker], evaluation_start)
+    spy_returns = open_to_open_returns(opens["SPY"], evaluation_start)
     static_returns = equal_weight_buy_hold_returns(opens, UNIVERSES[profile], evaluation_start)
-    strategy_returns = primary_results.loc[evaluation_start:, "strategy_return"]
+    strategy_returns = primary_results["strategy_return"]
     recent_start = max(evaluation_start, primary_results.index[-1] - pd.DateOffset(years=3))
 
     sleeve_trades = completed_asset_trades(
-        opens.reindex(columns=sleeve_weights.columns), sleeve_weights, config.cost_bps
+        opens.reindex(
+            index=sleeve_weights.loc[evaluation_start:].index,
+            columns=sleeve_weights.columns,
+        ),
+        sleeve_weights.loc[evaluation_start:],
+        config.cost_bps,
     )
     full_trades = sleeve_trades[
         sleeve_trades["entry_date"].ge(evaluation_start)
@@ -209,23 +226,23 @@ def run_profile(
         comparison_row("Core + tactical (primary)", strategy_returns),
         comparison_row(
             "Original tactical-only",
-            tactical_results.loc[evaluation_start:, "strategy_return"],
+            tactical_results["strategy_return"],
         ),
-        comparison_row(f"{core_ticker} buy & hold", core_returns.loc[evaluation_start:]),
+        comparison_row(f"{core_ticker} buy & hold", core_returns),
         comparison_row("Equal-weight universe buy & hold", static_returns),
     ]
     if core_ticker != "SPY":
-        comparisons.append(comparison_row("SPY buy & hold", spy_returns.loc[evaluation_start:]))
+        comparisons.append(comparison_row("SPY buy & hold", spy_returns))
     print("\nLIKE-FOR-LIKE COMPARISON")
     print(pd.DataFrame(comparisons).to_string(index=False))
 
     print_detailed_results(
         "FULL-PERIOD",
         strategy_returns,
-        core_returns.loc[evaluation_start:],
+        core_returns,
         core_ticker,
         full_trades,
-        primary_results.loc[evaluation_start:, "turnover"].mean() * 252.0,
+        primary_results["turnover"].mean() * 252.0,
     )
     print_detailed_results(
         "RECENT 3-YEAR",
@@ -236,10 +253,10 @@ def run_profile(
         primary_results.loc[recent_start:, "turnover"].mean() * 252.0,
     )
 
-    rolling = rolling_cagr_comparison(strategy_returns, core_returns.loc[evaluation_start:])
+    rolling = rolling_cagr_comparison(strategy_returns, core_returns)
     regimes = regime_performance(
         strategy_returns,
-        core_returns.loc[evaluation_start:],
+        core_returns,
         closes[core_ticker],
     )
     print_rolling_summary(rolling)
@@ -263,7 +280,7 @@ def run_profile(
         benchmarks,
         evaluation_start,
     )
-    tactical_results.loc[evaluation_start:].to_csv(
+    tactical_results.to_csv(
         OUTPUT_DIR / f"{profile}_tactical_only_backtest.csv", index_label="Date"
     )
     rolling.to_csv(OUTPUT_DIR / f"{profile}_rolling_5y.csv", index_label="Date")
@@ -275,6 +292,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--profile", choices=["all", *UNIVERSES], default="all")
     parser.add_argument("--start", default="2007-01-01", help="Download start date (YYYY-MM-DD).")
     parser.add_argument("--cost-bps", type=float, default=None, help="Primary one-way cost in bps.")
+    parser.add_argument(
+        "--refresh-data",
+        action="store_true",
+        help="Replace the frozen market snapshot with a fresh Yahoo Finance download.",
+    )
     return parser.parse_args()
 
 
@@ -282,13 +304,19 @@ def main() -> None:
     args = parse_args()
     profiles = list(UNIVERSES) if args.profile == "all" else [args.profile]
     tickers = [CASH_TICKER, "SPY"]
-    for profile in profiles:
+    # Always snapshot the complete ordinary ETF universe so every runner uses the
+    # same price file even when only one profile is requested.
+    for profile in UNIVERSES:
         tickers.extend(UNIVERSES[profile])
         tickers.extend(TACTICAL_UNIVERSES[profile])
         tickers.append(CORE_TICKERS[profile])
 
-    print("Downloading adjusted daily data...")
-    opens, closes = download_market_data(tickers, args.start)
+    opens, closes = load_market_data_snapshot(
+        tickers,
+        args.start,
+        SNAPSHOT_DIR,
+        refresh=args.refresh_data,
+    )
     for profile in profiles:
         run_profile(profile, opens, closes, args.cost_bps)
 

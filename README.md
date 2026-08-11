@@ -11,6 +11,16 @@ Run it directly with:
 .\.venv\Scripts\python.exe .\run_best_model.py
 ```
 
+Runs reuse the frozen adjusted-price snapshot under `data/market_snapshot/`. To
+explicitly replace it with newly downloaded data, run:
+
+```powershell
+.\.venv\Scripts\python.exe .\run_best_model.py --refresh-data
+```
+
+All active comparisons use the common dates and initialization rules documented in
+[`BACKTEST_STANDARD.md`](BACKTEST_STANDARD.md).
+
 See [`BEST_MODEL.md`](BEST_MODEL.md) for its selection evidence and limitations.
 
 ## Project structure

@@ -4,9 +4,12 @@ import numpy as np
 import pandas as pd
 
 from backtest_engine import (
+    CANONICAL_EVALUATION_START,
+    backtest_from_start,
     backtest_portfolio,
     completed_asset_trades,
     equal_weight_buy_hold_returns,
+    open_to_open_returns,
     performance_metrics,
     trade_metrics,
 )
@@ -18,6 +21,32 @@ from portfolio_model import (
 
 
 class PortfolioMechanicsTests(unittest.TestCase):
+    def test_canonical_ordinary_model_start_is_frozen(self):
+        self.assertEqual(CANONICAL_EVALUATION_START, pd.Timestamp("2008-06-02"))
+
+    def test_benchmark_starts_at_zero_on_stated_open(self):
+        dates = pd.date_range("2025-01-01", periods=4, freq="B")
+        prices = pd.Series([100.0, 110.0, 121.0, 133.1], index=dates)
+        returns = open_to_open_returns(prices, dates[1])
+        self.assertEqual(returns.index[0], dates[1])
+        self.assertAlmostEqual(float(returns.iloc[0]), 0.0)
+        self.assertAlmostEqual(float(returns.iloc[1]), 0.10)
+
+    def test_strategy_restart_matches_shared_evaluation_window(self):
+        dates = pd.date_range("2025-01-01", periods=4, freq="B")
+        opens = pd.DataFrame(
+            {"QQQ": [100.0, 110.0, 121.0, 133.1], CASH_TICKER: 100.0},
+            index=dates,
+        )
+        weights = pd.DataFrame(
+            {"QQQ": 1.0, CASH_TICKER: 0.0}, index=dates
+        )
+        result = backtest_from_start(opens, weights, dates[1], cost_bps=0.0)
+        benchmark = open_to_open_returns(opens["QQQ"], dates[1])
+        pd.testing.assert_series_equal(
+            result["strategy_return"], benchmark, check_names=False
+        )
+
     def test_capped_inverse_volatility_sums_to_one(self):
         volatility = pd.Series({"LOW": 0.10, "MID": 0.20, "HIGH": 0.30})
         weights = capped_inverse_volatility(volatility, cap=0.40)
@@ -98,3 +127,4 @@ class PortfolioMechanicsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+    open_to_open_returns,
