@@ -1,5 +1,15 @@
 # Frozen adaptive-allocation experiment
 
+Run the complete detailed comparison from PowerShell with:
+
+```powershell
+.\.venv\Scripts\python.exe .\adaptive_allocation_experiment.py
+```
+
+The report prints like-for-like, full-period, recent three-year, subperiod, rolling,
+market-regime, execution-stress, trade, promotion-gate, uncertainty, and latest-target
+sections. It regenerates the CSV artifacts under `research/adaptive_allocation/`.
+
 ## Purpose
 
 Test whether a small, price-only state machine can vary technology concentration,

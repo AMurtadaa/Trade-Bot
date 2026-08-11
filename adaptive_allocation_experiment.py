@@ -7,13 +7,30 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from backtest_engine import backtest_portfolio, download_market_data, performance_metrics
+from backtest_engine import (
+    backtest_portfolio,
+    completed_asset_trades,
+    download_market_data,
+    equal_weight_buy_hold_returns,
+    performance_metrics,
+    regime_performance,
+    rolling_cagr_comparison,
+)
 from portfolio_model import (
     CASH_TICKER,
+    CONFIGS,
     CORE_TACTICAL_CONFIGS,
+    UNIVERSES,
     blend_core_and_tactical_weights,
     build_monthly_weights,
     compute_signals,
+)
+from run_backtest import (
+    comparison_row,
+    print_detailed_results,
+    print_execution_stress,
+    print_regime_summary,
+    print_rolling_summary,
 )
 
 
@@ -213,7 +230,8 @@ def promotion_checks(
 
 def main() -> None:
     print("Downloading adjusted daily data for adaptive allocation research...")
-    opens, closes = download_market_data(ALL_ASSETS, start="2007-01-01")
+    download_assets = sorted(set([*ALL_ASSETS, "SPY", "XLK"]))
+    opens, closes = download_market_data(download_assets, start="2007-01-01")
     adaptive, adaptive_start = build_adaptive_weights(closes)
     incumbent_sleeve, incumbent_start = build_monthly_weights(
         closes.reindex(columns=[*TACTICAL_ASSETS, CASH_TICKER]),
@@ -225,6 +243,9 @@ def main() -> None:
         "incumbent_75_25": blend_core_and_tactical_weights(
             incumbent_sleeve, "QQQ", 0.75
         ).loc[evaluation_start:],
+        "fixed_60_40": blend_core_and_tactical_weights(
+            incumbent_sleeve, "QQQ", 0.60
+        ).loc[evaluation_start:],
         "adaptive": adaptive.loc[evaluation_start:],
         "adaptive_stop": apply_tactical_trailing_stop(adaptive, closes).loc[evaluation_start:],
     }
@@ -235,6 +256,21 @@ def main() -> None:
         for model, target in weights.items()
     }
     qqq_returns = opens["QQQ"].loc[evaluation_start:].pct_change(fill_method=None).fillna(0.0)
+    spy_returns = opens["SPY"].loc[evaluation_start:].pct_change(fill_method=None).fillna(0.0)
+    original_weights, _ = build_monthly_weights(
+        closes.reindex(columns=[*UNIVERSES["tech"], CASH_TICKER]),
+        UNIVERSES["tech"],
+        CONFIGS["tech"],
+    )
+    original_weights = original_weights.loc[evaluation_start:]
+    original_result = backtest_portfolio(
+        opens.reindex(index=original_weights.index, columns=original_weights.columns),
+        original_weights,
+        COST_BPS,
+    )
+    equal_weight_returns = equal_weight_buy_hold_returns(
+        opens, UNIVERSES["tech"], evaluation_start
+    )
     end = qqq_returns.index[-1]
     periods = {
         "development": (evaluation_start, pd.Timestamp("2014-12-31")),
@@ -247,7 +283,12 @@ def main() -> None:
         model: period_metrics(result["strategy_return"], periods)
         for model, result in results.items()
     }
+    metrics["original_tactical_only"] = period_metrics(
+        original_result["strategy_return"], periods
+    )
+    metrics["equal_weight_tech"] = period_metrics(equal_weight_returns, periods)
     metrics["qqq_buy_hold"] = period_metrics(qqq_returns, periods)
+    metrics["spy_buy_hold"] = period_metrics(spy_returns, periods)
     diagnostics: dict[str, dict[str, dict[str, float]]] = {}
     gates: dict[str, dict[str, bool]] = {}
     for model in ("adaptive", "adaptive_stop"):
@@ -315,31 +356,129 @@ def main() -> None:
     for model, target in weights.items():
         target.to_csv(OUTPUT_DIR / f"{model}_weights.csv", index_label="Date")
 
-    print("\n================ ADAPTIVE ALLOCATION RESULTS ================")
-    for model in ("incumbent_75_25", "adaptive", "adaptive_stop", "qqq_buy_hold"):
-        values = metrics[model]["full"]
-        print(
-            f"{model:18} CAGR {values['cagr'] * 100:6.2f}% | "
-            f"Sharpe {values['sharpe']:5.2f} | DD {values['max_drawdown'] * 100:7.2f}%"
-        )
-    print("\nPROMOTION")
+    adaptive_returns = results["adaptive"]["strategy_return"]
+    recent_start = max(evaluation_start, end - pd.DateOffset(years=3))
+    tactical_trade_weights = weights["adaptive"][[*TACTICAL_ASSETS, CASH_TICKER]]
+    tactical_trades = completed_asset_trades(
+        opens.reindex(
+            index=tactical_trade_weights.index,
+            columns=tactical_trade_weights.columns,
+        ),
+        tactical_trade_weights,
+        COST_BPS,
+    )
+    full_trades = tactical_trades[
+        tactical_trades["entry_date"].ge(evaluation_start)
+        & tactical_trades["exit_date"].le(end)
+    ]
+    recent_trades = tactical_trades[
+        tactical_trades["entry_date"].ge(recent_start)
+        & tactical_trades["exit_date"].le(end)
+    ]
+    rolling = rolling_cagr_comparison(adaptive_returns, qqq_returns)
+    regimes = regime_performance(adaptive_returns, qqq_returns, closes["QQQ"])
+
+    print(f"\n{'=' * 86}")
+    print(
+        "ADAPTIVE TECH ALLOCATION | 0% / 15% / 40% tactical sleeve | "
+        f"begins {evaluation_start.date()}"
+    )
+    print(f"{'=' * 86}")
+
+    comparisons = [
+        comparison_row("Adaptive allocation (primary)", adaptive_returns),
+        comparison_row(
+            "Current fixed 75/25",
+            results["incumbent_75_25"]["strategy_return"],
+        ),
+        comparison_row(
+            "Fixed 60/40 sleeve experiment",
+            results["fixed_60_40"]["strategy_return"],
+        ),
+        comparison_row(
+            "Adaptive + 10% trailing stop",
+            results["adaptive_stop"]["strategy_return"],
+        ),
+        comparison_row("Original tactical-only", original_result["strategy_return"]),
+        comparison_row("QQQ buy & hold", qqq_returns),
+        comparison_row("Equal-weight tech buy & hold", equal_weight_returns),
+        comparison_row("SPY buy & hold", spy_returns),
+    ]
+    print("\nLIKE-FOR-LIKE COMPARISON")
+    print(pd.DataFrame(comparisons).to_string(index=False))
+
+    print_detailed_results(
+        "FULL-PERIOD ADAPTIVE",
+        adaptive_returns,
+        qqq_returns,
+        "QQQ",
+        full_trades,
+        results["adaptive"]["turnover"].mean() * 252.0,
+    )
+    print_detailed_results(
+        "RECENT 3-YEAR ADAPTIVE",
+        adaptive_returns.loc[recent_start:],
+        qqq_returns.loc[recent_start:],
+        "QQQ",
+        recent_trades,
+        results["adaptive"].loc[recent_start:, "turnover"].mean() * 252.0,
+    )
+
+    period_rows = []
+    display_periods = ("development", "validation", "2020_2024", "2025_present")
+    for period in display_periods:
+        for model, label in (
+            ("adaptive", "Adaptive"),
+            ("incumbent_75_25", "Fixed 75/25"),
+            ("fixed_60_40", "Fixed 60/40"),
+            ("adaptive_stop", "Adaptive + stop"),
+            ("qqq_buy_hold", "QQQ"),
+        ):
+            values = metrics[model][period]
+            period_rows.append(
+                {
+                    "Period": period.replace("_", "-"),
+                    "Portfolio": label,
+                    "CAGR": f"{values['cagr'] * 100:.2f}%",
+                    "Sharpe": f"{values['sharpe']:.2f}",
+                    "Max DD": f"{values['max_drawdown'] * 100:.2f}%",
+                }
+            )
+    print("\nPERIOD-BY-PERIOD COMPARISON")
+    print(pd.DataFrame(period_rows).to_string(index=False))
+
+    print_rolling_summary(rolling)
+    print_regime_summary(regimes, "QQQ")
+    print_execution_stress(
+        opens.reindex(index=weights["adaptive"].index, columns=weights["adaptive"].columns),
+        weights["adaptive"],
+        evaluation_start,
+        COST_BPS,
+    )
+
+    print("\nPRECOMMITTED PROMOTION AND UNCERTAINTY")
     for model in ("adaptive", "adaptive_stop"):
         print(f"  {model:18} {'PASS' if gates[model]['promote'] else 'FAIL'}")
+        for check, passed_check in gates[model].items():
+            if check != "promote":
+                print(f"    {check:38} {'PASS' if passed_check else 'FAIL'}")
         interval = diagnostics[model]["bootstrap"]
         print(
-            f"    annual mean advantage interval: {interval['annual_mean_diff_p025'] * 100:.2f}% "
+            f"    annual mean advantage 95% interval: {interval['annual_mean_diff_p025'] * 100:.2f}% "
             f"to {interval['annual_mean_diff_p975'] * 100:.2f}%"
         )
-    print(f"Selected replacement: {selected or 'NONE'}")
-    print("\nLATEST TARGETS")
+    print(f"  Selected replacement: {selected or 'NONE (paper-track adaptive)'}")
+
+    print("\nLATEST TARGET ALLOCATIONS")
     for model in ("adaptive", "adaptive_stop"):
         latest = weights[model].iloc[-1]
         holdings = ", ".join(
             f"{ticker} {value * 100:.1f}%"
             for ticker, value in latest[latest.gt(0.0001)].sort_values(ascending=False).items()
         )
-        print(f"  {model}: {holdings}")
+        print(f"  {model:18}: {holdings}")
     print(f"\nArtifacts saved under: {OUTPUT_DIR}")
+    print("Research only: paper trade before considering real money.")
 
 
 if __name__ == "__main__":
