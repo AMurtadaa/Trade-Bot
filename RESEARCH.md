@@ -118,6 +118,26 @@ parameters will be tuned after those results are viewed.
 - The evidence therefore rejects rotating the 75% core with these slow signals. The
   core remains permanent in the next experiment.
 
+## Frozen third experiment: technology sleeve improvement
+
+The dynamic-core tests support leaving 75% permanently in QQQ. The third family
+changes only the 25% technology sleeve and was committed before results were run:
+
+1. Choose the strongest of QQQ, XLK, SMH, and IGV only when it passes absolute
+   trend and the BIL momentum hurdle.
+2. Always hold the strongest of those four using relative momentum, avoiding the
+   delayed re-entry problem of an absolute filter.
+3. Hold the strongest two with capped inverse-volatility sizing.
+4. Blend the absolute and always-invested relative signals equally inside the sleeve.
+5. Use a permanent 25% SMH tilt as a control, exposing whether apparent skill is
+   merely semiconductor concentration.
+
+All other execution and selection rules remain unchanged. Promotion is stricter
+than benchmark outperformance: a new model must beat the 75/25 incumbent's
+full-period CAGR and Sharpe without a worse maximum drawdown, and must have higher
+economic utility in both 2020-2024 and 2025-present. A merely higher return caused
+by accepting a larger historical loss does not qualify as an unambiguous improvement.
+
 ## Why news and earnings are not in this version
 
 Earnings-surprise and news-sentiment studies can use point-in-time announcement

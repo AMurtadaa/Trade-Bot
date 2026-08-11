@@ -199,6 +199,63 @@ def build_candidates(
         ),
     }
 
+    expanded_sleeve_candidates: dict[str, pd.DataFrame] = {}
+    expanded_starts: list[pd.Timestamp] = []
+    if profile_name == "growth":
+        technology_assets = ["QQQ", "XLK", "SMH", "IGV"]
+        expanded_absolute, expanded_absolute_start = build_rotation_weights(
+            closes,
+            technology_assets,
+            RotationConfig(top_n=1, sizing="equal"),
+        )
+        expanded_relative_one, expanded_relative_one_start = build_rotation_weights(
+            closes,
+            technology_assets,
+            RotationConfig(
+                top_n=1,
+                sizing="equal",
+                require_trend=False,
+                require_cash_hurdle=False,
+            ),
+        )
+        expanded_relative_two, expanded_relative_two_start = build_rotation_weights(
+            closes,
+            technology_assets,
+            RotationConfig(
+                top_n=2,
+                sizing="inverse_volatility",
+                max_weight=0.60,
+                require_trend=False,
+                require_cash_hurdle=False,
+            ),
+        )
+        sleeve_signal_ensemble = combine_weight_sets(
+            [expanded_absolute, expanded_relative_one]
+        )
+        fixed_smh = permanent_asset_weights(closes.index, "SMH")
+        expanded_sleeve_candidates = {
+            "expanded_sleeve_absolute_top1": combine_weight_sets(
+                [permanent_core, expanded_absolute], [0.75, 0.25]
+            ),
+            "expanded_sleeve_relative_top1": combine_weight_sets(
+                [permanent_core, expanded_relative_one], [0.75, 0.25]
+            ),
+            "expanded_sleeve_relative_top2": combine_weight_sets(
+                [permanent_core, expanded_relative_two], [0.75, 0.25]
+            ),
+            "expanded_sleeve_signal_ensemble": combine_weight_sets(
+                [permanent_core, sleeve_signal_ensemble], [0.75, 0.25]
+            ),
+            "fixed_smh_25_tilt_control": combine_weight_sets(
+                [permanent_core, fixed_smh], [0.75, 0.25]
+            ),
+        }
+        expanded_starts = [
+            expanded_absolute_start,
+            expanded_relative_one_start,
+            expanded_relative_two_start,
+        ]
+
     candidates = {
         "baseline_75_25": baseline,
         "trend_equal": trend_equal,
@@ -208,6 +265,7 @@ def build_candidates(
         "trend_momentum_ensemble": ensemble,
         "core_50_ensemble_50": core_ensemble,
         **dynamic_core_candidates,
+        **expanded_sleeve_candidates,
     }
     evaluation_start = max(
         baseline_start,
@@ -219,6 +277,7 @@ def build_candidates(
         defensive_start,
         relative_one_start,
         relative_two_start,
+        *expanded_starts,
         pd.Timestamp("2008-01-01"),
     )
     return candidates, evaluation_start
@@ -336,6 +395,27 @@ def evaluate_profile(
     benchmark_quarantine = results[
         results["model"].eq("benchmark_buy_hold") & results["period"].eq("quarantine")
     ].iloc[0]
+    incumbent_full = results[
+        results["model"].eq("baseline_75_25") & results["period"].eq("full")
+    ].iloc[0]
+    incumbent_confirmation = results[
+        results["model"].eq("baseline_75_25") & results["period"].eq("confirmation")
+    ].iloc[0]
+    incumbent_quarantine = results[
+        results["model"].eq("baseline_75_25") & results["period"].eq("quarantine")
+    ].iloc[0]
+
+    def utility(row: pd.Series) -> float:
+        return float(row["cagr"] - 0.5 * row["volatility"] ** 2)
+
+    beats_incumbent = bool(
+        selected != "baseline_75_25"
+        and selected_full["cagr"] > incumbent_full["cagr"]
+        and selected_full["sharpe"] > incumbent_full["sharpe"]
+        and selected_full["max_drawdown"] >= incumbent_full["max_drawdown"]
+        and utility(selected_confirmation) > utility(incumbent_confirmation)
+        and utility(selected_quarantine) > utility(incumbent_quarantine)
+    )
 
     # A selected backtest is promoted only if the untouched period confirms both
     # return and risk-adjusted improvement and full-history drawdown is smaller.
@@ -347,6 +427,7 @@ def evaluate_profile(
         and selected_quarantine["cagr"] > benchmark_quarantine["cagr"]
         and selected_quarantine["sharpe"] > benchmark_quarantine["sharpe"]
         and selected_full["max_drawdown"] > benchmark_full["max_drawdown"]
+        and beats_incumbent
     )
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -372,6 +453,7 @@ def evaluate_profile(
     display["Max DD"] = display["max_drawdown"].map(lambda value: f"{value * 100:.2f}%")
     print(display[["model", "period", "CAGR", "Sharpe", "Max DD"]].to_string(index=False))
     print(f"\nPROMOTION GATE: {'PASS' if passed_holdout else 'FAIL'}")
+    print(f"STRICTLY BETTER THAN 75/25 INCUMBENT: {'YES' if beats_incumbent else 'NO'}")
     latest = candidates[selected].iloc[-1]
     print("Latest selected-model allocation:")
     for ticker, weight in latest[latest.gt(0.0001)].sort_values(ascending=False).items():
