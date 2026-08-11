@@ -56,3 +56,17 @@ An automatic total-account stop is also excluded. It is an operational risk limi
 a forecast, and requires arbitrary loss and re-entry thresholds. Maximum drawdown and
 an external paper-trading loss limit will still be monitored; no extra threshold is
 tuned after seeing these results.
+
+## Completed result
+
+Run through 2026-08-11, the adaptive model produced 17.55% full-period CAGR, 0.90
+Sharpe, and -29.62% maximum drawdown, versus QQQ's 16.80%, 0.82, and -48.02% and the
+incumbent's 16.85%, 0.85, and -41.67%. It passed every point-estimate condition.
+
+It did not pass the bootstrap evidence condition: the 95% interval for annual mean
+advantage over QQQ was -3.26% to +3.52%. It also beat QQQ in only 38.0% of rolling
+three-year and 23.8% of rolling five-year windows. The dynamic model is therefore the
+leading prospective paper-trading challenger, but it does not replace the incumbent.
+
+The 10% trailing stop reduced CAGR to 15.76% and failed multiple gates. It is rejected.
+Full interpretation and artifacts are under `research/adaptive_allocation/`.
