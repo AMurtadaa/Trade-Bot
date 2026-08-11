@@ -6,6 +6,7 @@ import argparse
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from backtest_engine import backtest_portfolio, download_market_data, performance_metrics
@@ -63,6 +64,78 @@ PROFILES = {
         target_volatility=0.18,
     ),
 }
+
+
+def paired_block_bootstrap(
+    challenger: pd.Series,
+    incumbent: pd.Series,
+    block_days: int = 21,
+    simulations: int = 2000,
+    seed: int = 20260810,
+) -> dict[str, float]:
+    """Estimate uncertainty in paired return and Sharpe differences.
+
+    Monthly blocks preserve some serial dependence.  This diagnostic does not
+    correct for the fact that multiple models were tried, so its confidence
+    interval is optimistic rather than a promotion rule.
+    """
+    aligned = pd.concat(
+        [challenger.rename("challenger"), incumbent.rename("incumbent")], axis=1
+    ).dropna()
+    values = aligned.to_numpy(dtype=float)
+    observations = len(values)
+    if observations < block_days * 2:
+        raise ValueError("Not enough paired observations for block bootstrap.")
+    rng = np.random.default_rng(seed)
+    starts = np.arange(observations - block_days + 1)
+    mean_differences = np.empty(simulations)
+    sharpe_differences = np.empty(simulations)
+    blocks_needed = int(np.ceil(observations / block_days))
+
+    for simulation in range(simulations):
+        sampled_starts = rng.choice(starts, size=blocks_needed, replace=True)
+        sampled_indices = np.concatenate(
+            [np.arange(start, start + block_days) for start in sampled_starts]
+        )[:observations]
+        sample = values[sampled_indices]
+        mean_differences[simulation] = (sample[:, 0].mean() - sample[:, 1].mean()) * 252.0
+        standard_deviations = sample.std(axis=0, ddof=1)
+        sharpes = np.divide(
+            sample.mean(axis=0),
+            standard_deviations,
+            out=np.zeros(2),
+            where=standard_deviations > 0.0,
+        ) * np.sqrt(252.0)
+        sharpe_differences[simulation] = sharpes[0] - sharpes[1]
+
+    return {
+        "annual_mean_diff_p025": float(np.quantile(mean_differences, 0.025)),
+        "annual_mean_diff_median": float(np.quantile(mean_differences, 0.50)),
+        "annual_mean_diff_p975": float(np.quantile(mean_differences, 0.975)),
+        "sharpe_diff_p025": float(np.quantile(sharpe_differences, 0.025)),
+        "sharpe_diff_median": float(np.quantile(sharpe_differences, 0.50)),
+        "sharpe_diff_p975": float(np.quantile(sharpe_differences, 0.975)),
+    }
+
+
+def rolling_advantage_summary(
+    challenger: pd.Series,
+    incumbent: pd.Series,
+    window_days: int,
+) -> dict[str, float]:
+    aligned = pd.concat(
+        [challenger.rename("challenger"), incumbent.rename("incumbent")], axis=1
+    ).dropna()
+    equity = (1.0 + aligned).cumprod()
+    years = window_days / 252.0
+    annualized = equity.div(equity.shift(window_days)).pow(1.0 / years).sub(1.0).dropna()
+    difference = annualized["challenger"] - annualized["incumbent"]
+    return {
+        "windows": float(len(difference)),
+        "win_rate": float(difference.gt(0.0).mean()),
+        "median_cagr_difference": float(difference.median()),
+        "worst_cagr_difference": float(difference.min()),
+    }
 
 
 def _baseline_weights(
@@ -430,6 +503,37 @@ def evaluate_profile(
         and beats_incumbent
     )
 
+    if selected != "baseline_75_25":
+        challenger_returns = returns_by_candidate[selected]
+        incumbent_returns = returns_by_candidate["baseline_75_25"]
+        bootstrap = paired_block_bootstrap(challenger_returns, incumbent_returns)
+        rolling_three = rolling_advantage_summary(
+            challenger_returns, incumbent_returns, window_days=756
+        )
+        rolling_five = rolling_advantage_summary(
+            challenger_returns, incumbent_returns, window_days=1260
+        )
+        robustness_rows = [
+            {"diagnostic": "bootstrap", "metric": key, "value": value}
+            for key, value in bootstrap.items()
+        ]
+        robustness_rows.extend(
+            {"diagnostic": "rolling_3y", "metric": key, "value": value}
+            for key, value in rolling_three.items()
+        )
+        robustness_rows.extend(
+            {"diagnostic": "rolling_5y", "metric": key, "value": value}
+            for key, value in rolling_five.items()
+        )
+        pd.DataFrame(robustness_rows).to_csv(
+            OUTPUT_DIR / f"{profile_name}_selected_vs_incumbent_robustness.csv",
+            index=False,
+        )
+    else:
+        bootstrap = None
+        rolling_three = None
+        rolling_five = None
+
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     results.to_csv(OUTPUT_DIR / f"{profile_name}_candidate_metrics.csv", index=False)
     ranking.to_csv(OUTPUT_DIR / f"{profile_name}_selection_ranking.csv", index=False)
@@ -454,6 +558,25 @@ def evaluate_profile(
     print(display[["model", "period", "CAGR", "Sharpe", "Max DD"]].to_string(index=False))
     print(f"\nPROMOTION GATE: {'PASS' if passed_holdout else 'FAIL'}")
     print(f"STRICTLY BETTER THAN 75/25 INCUMBENT: {'YES' if beats_incumbent else 'NO'}")
+    if bootstrap is not None and rolling_three is not None and rolling_five is not None:
+        print("\nSELECTED MODEL VS INCUMBENT ROBUSTNESS")
+        print(
+            "Bootstrap annual mean-return difference 95% interval: "
+            f"{bootstrap['annual_mean_diff_p025'] * 100:.2f}% to "
+            f"{bootstrap['annual_mean_diff_p975'] * 100:.2f}%"
+        )
+        print(
+            "Bootstrap Sharpe difference 95% interval: "
+            f"{bootstrap['sharpe_diff_p025']:.2f} to {bootstrap['sharpe_diff_p975']:.2f}"
+        )
+        print(
+            f"Rolling 3-year windows won: {rolling_three['win_rate'] * 100:.1f}% | "
+            f"median CAGR difference {rolling_three['median_cagr_difference'] * 100:.2f}%"
+        )
+        print(
+            f"Rolling 5-year windows won: {rolling_five['win_rate'] * 100:.1f}% | "
+            f"median CAGR difference {rolling_five['median_cagr_difference'] * 100:.2f}%"
+        )
     latest = candidates[selected].iloc[-1]
     print("Latest selected-model allocation:")
     for ticker, weight in latest[latest.gt(0.0001)].sort_values(ascending=False).items():

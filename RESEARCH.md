@@ -138,6 +138,47 @@ full-period CAGR and Sharpe without a worse maximum drawdown, and must have high
 economic utility in both 2020-2024 and 2025-present. A merely higher return caused
 by accepting a larger historical loss does not qualify as an unambiguous improvement.
 
+## Third experiment result
+
+- The through-2019 selector chose the equal blend of absolute-filtered and
+  always-invested relative momentum in the 25% sleeve.
+- It raised full-period CAGR from 16.89% to 17.67% and Sharpe from 0.85 to 0.86,
+  but maximum drawdown worsened from -41.67% to -42.63%.
+- It did not dominate the incumbent in both later subperiods and therefore failed
+  the precommitted promotion gate.
+- A permanent SMH tilt reached 18.63% CAGR, but its -49.40% drawdown revealed that
+  most of the extra return was compensation for concentrated semiconductor risk,
+  not a superior risk-managed signal.
+
+Paired block-bootstrap and rolling-window diagnostics are run after selection to
+measure how uncertain the selected model's small apparent advantage is. They are
+diagnostics only and cannot reverse a failed promotion decision.
+
+The selected ensemble's paired 21-session block-bootstrap interval for annual mean
+return advantage was -0.20% to +1.81%; its Sharpe-difference interval was -0.05 to
++0.06. Both include zero. It beat the incumbent in 81.3% of rolling three-year and
+77.3% of rolling five-year windows, but the median CAGR advantages were only 0.32%
+and 0.26%. That is interesting enough to paper-track, but not strong enough to
+replace the incumbent after accounting for model search and its slightly worse
+maximum drawdown.
+
+## Current research conclusion
+
+No challenger met the precommitted standard for being unambiguously better than the
+existing growth 75/25 strategy. The best defensible current model therefore remains:
+
+- 75% permanent QQQ core.
+- 25% monthly tactical sleeve choosing the strongest eligible asset from SMH and
+  IGV using composite medium-term momentum, a 200-day trend filter, and BIL as the
+  fallback.
+- Prior-close signals, next monthly open execution, naturally drifting holdings,
+  and explicit transaction costs.
+
+This is a model-selection conclusion, not proof of future alpha. Its full-history
+advantage over QQQ is small, and its recent result is influenced by semiconductor
+strength. It should be paper traded; the rejected sleeve ensemble may be shadowed
+alongside it prospectively without changing either rule.
+
 ## Why news and earnings are not in this version
 
 Earnings-surprise and news-sentiment studies can use point-in-time announcement

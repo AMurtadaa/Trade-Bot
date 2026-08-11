@@ -11,6 +11,7 @@ from research_models import (
     combine_weight_sets,
     permanent_asset_weights,
 )
+from research_strategies import paired_block_bootstrap, rolling_advantage_summary
 
 
 class ResearchModelTests(unittest.TestCase):
@@ -69,6 +70,21 @@ class ResearchModelTests(unittest.TestCase):
         self.assertTrue(np.allclose(adjusted.sum(axis=1), 1.0))
         self.assertTrue((adjusted["RISK"] <= weights["RISK"] + 1e-12).all())
         self.assertLess(float(adjusted.loc[dates[65], "RISK"]), 1.0)
+
+    def test_paired_bootstrap_detects_identical_returns(self):
+        dates = pd.date_range("2020-01-01", periods=300, freq="B")
+        returns = pd.Series(np.linspace(-0.01, 0.01, len(dates)), index=dates)
+        result = paired_block_bootstrap(returns, returns, simulations=50)
+        self.assertAlmostEqual(result["annual_mean_diff_median"], 0.0)
+        self.assertAlmostEqual(result["sharpe_diff_median"], 0.0)
+
+    def test_rolling_summary_reports_consistent_winner(self):
+        dates = pd.date_range("2020-01-01", periods=320, freq="B")
+        challenger = pd.Series(0.001, index=dates)
+        incumbent = pd.Series(0.0005, index=dates)
+        result = rolling_advantage_summary(challenger, incumbent, window_days=252)
+        self.assertAlmostEqual(result["win_rate"], 1.0)
+        self.assertGreater(result["median_cagr_difference"], 0.0)
 
 
 if __name__ == "__main__":

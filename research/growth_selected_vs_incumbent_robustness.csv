@@ -1,0 +1,15 @@
+diagnostic,metric,value
+bootstrap,annual_mean_diff_p025,-0.002016807452131548
+bootstrap,annual_mean_diff_median,0.008333643909017894
+bootstrap,annual_mean_diff_p975,0.01808043447341465
+bootstrap,sharpe_diff_p025,-0.04536092540858973
+bootstrap,sharpe_diff_median,0.0069473342107738145
+bootstrap,sharpe_diff_p975,0.056240769577070734
+rolling_3y,windows,3820.0
+rolling_3y,win_rate,0.8130890052356021
+rolling_3y,median_cagr_difference,0.0031887979765438113
+rolling_3y,worst_cagr_difference,-0.021497123278591657
+rolling_5y,windows,3316.0
+rolling_5y,win_rate,0.77291917973462
+rolling_5y,median_cagr_difference,0.0025920900907482336
+rolling_5y,worst_cagr_difference,-0.01231440078682855
