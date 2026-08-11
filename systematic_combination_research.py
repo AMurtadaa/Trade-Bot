@@ -238,7 +238,9 @@ def main() -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     summary.to_csv(OUTPUT_DIR / "all_combinations.csv", index=False)
     summary.head(25).to_csv(OUTPUT_DIR / "top_25.csv", index=False)
-    pd.DataFrame(candidate_returns).to_csv(OUTPUT_DIR / "daily_returns.csv", index_label="Date")
+    pd.DataFrame(candidate_returns).to_csv(
+        OUTPUT_DIR / "daily_returns.csv.gz", index_label="Date", compression="gzip"
+    )
     selected_weights.to_csv(OUTPUT_DIR / "selected_weights.csv", index_label="Date")
     pd.DataFrame(stress_rows).to_csv(OUTPUT_DIR / "execution_stress.csv", index=False)
     pd.DataFrame(

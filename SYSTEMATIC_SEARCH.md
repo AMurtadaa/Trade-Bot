@@ -27,3 +27,7 @@ Because these component families have already been researched on the same histor
 record, this experiment can identify the strongest historical combination but cannot
 create a genuinely untouched holdout. Any selected result still requires unchanged
 prospective paper trading.
+
+The completed result and its promotion decision are recorded in
+`research/systematic_combinations/README.md`. The historical winner did not pass the
+precommitted promotion gates, so the existing incumbent remains unchanged.
