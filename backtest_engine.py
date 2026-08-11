@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+import hashlib
+import json
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -10,6 +13,10 @@ import pandas as pd
 import yfinance as yf
 
 from portfolio_model import CASH_TICKER
+
+
+CANONICAL_EVALUATION_START = pd.Timestamp("2008-06-02")
+UNIVERSAL_LEVERAGED_START = pd.Timestamp("2010-01-04")
 
 
 def download_market_data(tickers: list[str], start: str) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -78,6 +85,105 @@ def download_market_data(tickers: list[str], start: str) -> tuple[pd.DataFrame, 
         opens.reindex(columns=requested).sort_index(),
         closes.reindex(columns=requested).sort_index(),
     )
+
+
+def load_market_data_snapshot(
+    tickers: list[str],
+    start: str,
+    snapshot_dir: Path,
+    refresh: bool = False,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Load one reproducible adjusted-price snapshot, downloading only when needed."""
+    requested = sorted(set(tickers))
+    opens_path = snapshot_dir / "adjusted_opens.csv"
+    closes_path = snapshot_dir / "adjusted_closes.csv"
+    metadata_path = snapshot_dir / "metadata.json"
+
+    if opens_path.exists() and closes_path.exists() and not refresh:
+        opens = pd.read_csv(opens_path, index_col="Date", parse_dates=True)
+        closes = pd.read_csv(closes_path, index_col="Date", parse_dates=True)
+        missing = [
+            ticker
+            for ticker in requested
+            if ticker not in opens.columns
+            or ticker not in closes.columns
+            or opens[ticker].dropna().empty
+            or closes[ticker].dropna().empty
+        ]
+        if not missing:
+            fingerprint = hashlib.sha256(
+                opens_path.read_bytes() + closes_path.read_bytes()
+            ).hexdigest()[:16]
+            print(
+                f"Using frozen market snapshot through {opens.index[-1].date()} "
+                f"| fingerprint {fingerprint}"
+            )
+            return (
+                opens.reindex(columns=requested).sort_index(),
+                closes.reindex(columns=requested).sort_index(),
+            )
+
+    opens, closes = download_market_data(requested, start=start)
+    snapshot_dir.mkdir(parents=True, exist_ok=True)
+    opens.to_csv(opens_path, index_label="Date")
+    closes.to_csv(closes_path, index_label="Date")
+    fingerprint = hashlib.sha256(
+        opens_path.read_bytes() + closes_path.read_bytes()
+    ).hexdigest()
+    metadata = {
+        "downloaded_at_utc": datetime.now(timezone.utc).isoformat(),
+        "requested_start": start,
+        "first_session": opens.index[0].date().isoformat(),
+        "last_session": opens.index[-1].date().isoformat(),
+        "tickers": requested,
+        "sha256": fingerprint,
+        "source": "Yahoo Finance via yfinance; auto_adjust=True",
+    }
+    metadata_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+    print(
+        f"Saved frozen market snapshot through {opens.index[-1].date()} "
+        f"| fingerprint {fingerprint[:16]}"
+    )
+    return opens, closes
+
+
+def open_to_open_returns(
+    open_prices: pd.Series,
+    start: pd.Timestamp,
+    end: pd.Timestamp | None = None,
+) -> pd.Series:
+    """Create buy-and-hold returns initialized at zero on the stated start date."""
+    evaluated = open_prices.loc[start:end].dropna()
+    if evaluated.empty:
+        raise ValueError("No open prices are available in the evaluation window.")
+    returns = evaluated.pct_change(fill_method=None).fillna(0.0)
+    returns.iloc[0] = 0.0
+    return returns
+
+
+def backtest_from_start(
+    opens: pd.DataFrame,
+    weights: pd.DataFrame,
+    start: pd.Timestamp,
+    cost_bps: float,
+    execution_delay_days: int = 0,
+) -> pd.DataFrame:
+    """Restart a strategy at the stated open so its first reported return is zero."""
+    evaluated_weights = weights.loc[start:].copy()
+    if evaluated_weights.empty:
+        raise ValueError("No strategy weights are available on or after the start date.")
+    evaluated_opens = opens.reindex(
+        index=evaluated_weights.index, columns=evaluated_weights.columns
+    )
+    result = backtest_portfolio(
+        evaluated_opens,
+        evaluated_weights,
+        cost_bps=cost_bps,
+        execution_delay_days=execution_delay_days,
+    )
+    result.iloc[0, result.columns.get_loc("gross_return")] = 0.0
+    result.iloc[0, result.columns.get_loc("strategy_return")] = 0.0
+    return result
 
 
 def backtest_portfolio(
