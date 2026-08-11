@@ -45,3 +45,15 @@ full-period Sharpe wins.
 Development, validation, confirmation, quarantine, rolling three/five-year, bootstrap,
 turnover, trade, cost, and delay diagnostics are all retained. This experiment expands
 the already-viewed search history and therefore cannot create a pristine holdout.
+
+## Completed result
+
+Run through 2026-08-11, neither candidate passed. Cross-sector adaptive returned
+15.09% CAGR with 0.82 Sharpe and -33.99% maximum drawdown, versus 17.55%, 0.90,
+and -29.62% for the two-asset adaptive challenger and 16.80%, 0.82, and -48.02%
+for QQQ. It completed 106 sleeve trades but beat QQQ in only 9.3% of rolling
+five-year windows.
+
+The 3xATR version fell further to 14.38% CAGR and 0.81 Sharpe. It generated 104
+distinct stop episodes and beat QQQ in only 0.6% of rolling five-year windows.
+Both are rejected. Detailed evidence is in `research/cross_sector/README.md`.
