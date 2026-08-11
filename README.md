@@ -4,6 +4,15 @@ This is a research and paper-trading project. It does not connect to Robinhood o
 place real orders. The primary experiment is frozen at a 75% benchmark core and a
 25% tactical sleeve; those percentages were chosen before evaluating this version.
 
+This branch contains the best currently defended profile: the growth portfolio.
+Run it directly with:
+
+```powershell
+.\.venv\Scripts\python.exe .\run_best_model.py
+```
+
+See [`BEST_MODEL.md`](BEST_MODEL.md) for its selection evidence and limitations.
+
 ## Project structure
 
 ## First-time setup

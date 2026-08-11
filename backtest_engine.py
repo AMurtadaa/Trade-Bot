@@ -13,29 +13,71 @@ from portfolio_model import CASH_TICKER
 
 
 def download_market_data(tickers: list[str], start: str) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Download adjusted Open and Close price matrices."""
-    raw = yf.download(
-        sorted(set(tickers)),
-        start=start,
-        auto_adjust=True,
-        actions=False,
-        progress=False,
-        group_by="column",
-    )
-    if raw.empty:
-        raise RuntimeError("No market data was downloaded.")
+    """Download complete adjusted Open and Close matrices with targeted retries."""
+    requested = sorted(set(tickers))
 
-    if not isinstance(raw.columns, pd.MultiIndex):
-        ticker = tickers[0]
-        opens = raw[["Open"]].rename(columns={"Open": ticker})
-        closes = raw[["Close"]].rename(columns={"Close": ticker})
-    else:
-        opens = raw["Open"].copy()
-        closes = raw["Close"].copy()
+    def fetch(symbols: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
+        raw = yf.download(
+            symbols,
+            start=start,
+            auto_adjust=True,
+            actions=False,
+            progress=False,
+            group_by="column",
+            threads=False,
+            timeout=30,
+        )
+        if raw.empty:
+            return pd.DataFrame(), pd.DataFrame()
+        if not isinstance(raw.columns, pd.MultiIndex):
+            ticker = symbols[0]
+            batch_opens = raw[["Open"]].rename(columns={"Open": ticker})
+            batch_closes = raw[["Close"]].rename(columns={"Close": ticker})
+        else:
+            batch_opens = raw["Open"].copy()
+            batch_closes = raw["Close"].copy()
+        return batch_opens, batch_closes
+
+    opens, closes = fetch(requested)
+    missing = [
+        ticker
+        for ticker in requested
+        if ticker not in opens
+        or ticker not in closes
+        or opens[ticker].dropna().empty
+        or closes[ticker].dropna().empty
+    ]
+    for ticker in missing:
+        retry_open = pd.DataFrame()
+        retry_close = pd.DataFrame()
+        for _ in range(3):
+            retry_open, retry_close = fetch([ticker])
+            if not retry_open.empty and not retry_close.empty:
+                break
+        if not retry_open.empty and not retry_close.empty:
+            opens[ticker] = retry_open[ticker]
+            closes[ticker] = retry_close[ticker]
+
+    still_missing = [
+        ticker
+        for ticker in requested
+        if ticker not in opens
+        or ticker not in closes
+        or opens[ticker].dropna().empty
+        or closes[ticker].dropna().empty
+    ]
+    if still_missing:
+        raise RuntimeError(
+            "Market data remained incomplete after three retries: "
+            + ", ".join(still_missing)
+        )
 
     opens.index = pd.to_datetime(opens.index).tz_localize(None)
     closes.index = pd.to_datetime(closes.index).tz_localize(None)
-    return opens.sort_index(), closes.sort_index()
+    return (
+        opens.reindex(columns=requested).sort_index(),
+        closes.reindex(columns=requested).sort_index(),
+    )
 
 
 def backtest_portfolio(
