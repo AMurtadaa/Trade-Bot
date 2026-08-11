@@ -1,0 +1,9 @@
+check,passes
+full_cagr_above_qqq,False
+full_cagr_above_25pct,False
+full_sharpe_above_qqq,True
+full_drawdown_no_worse_than_qqq,True
+2020_2024_cagr_above_qqq,True
+2025_present_cagr_above_qqq,True
+bootstrap_lower_bound_positive,False
+promote,False

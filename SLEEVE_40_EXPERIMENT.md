@@ -30,3 +30,13 @@ The 40% challenger is promoted only if it has all of the following:
 
 These rules are committed before the result is generated. Passing a historical test
 would justify prospective paper trading, not establish future profitability.
+
+## Completed decision
+
+The experiment was run through 2026-08-11. The 40% sleeve failed the promotion rule:
+it reduced full-period CAGR to 16.82%, versus 16.97% for the unchanged 25% sleeve and
+17.06% for QQQ. It improved maximum drawdown to -37.92% versus QQQ's -48.02%, but the
+bootstrap 95% interval for annual mean advantage over QQQ was -3.83% to +2.58%.
+
+The unchanged 25% sleeve therefore remains selected. Full artifacts and interpretation
+are in `research/sleeve_40/README.md`.
