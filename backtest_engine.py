@@ -87,6 +87,77 @@ def download_market_data(tickers: list[str], start: str) -> tuple[pd.DataFrame, 
     )
 
 
+def download_adjusted_ohlc(
+    tickers: list[str], start: str
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Download adjusted open, high, low, and close matrices with retries."""
+    requested = sorted(set(tickers))
+    fields = ("Open", "High", "Low", "Close")
+
+    def fetch(symbols: list[str]) -> dict[str, pd.DataFrame]:
+        raw = yf.download(
+            symbols,
+            start=start,
+            auto_adjust=True,
+            actions=False,
+            progress=False,
+            group_by="column",
+            threads=False,
+            timeout=30,
+        )
+        if raw.empty:
+            return {field: pd.DataFrame() for field in fields}
+        if not isinstance(raw.columns, pd.MultiIndex):
+            ticker = symbols[0]
+            return {
+                field: raw[[field]].rename(columns={field: ticker})
+                for field in fields
+            }
+        return {field: raw[field].copy() for field in fields}
+
+    matrices = fetch(requested)
+    missing = [
+        ticker
+        for ticker in requested
+        if any(
+            ticker not in matrices[field]
+            or matrices[field][ticker].dropna().empty
+            for field in fields
+        )
+    ]
+    for ticker in missing:
+        retry = {field: pd.DataFrame() for field in fields}
+        for _ in range(3):
+            retry = fetch([ticker])
+            if all(not retry[field].empty for field in fields):
+                break
+        if all(not retry[field].empty for field in fields):
+            for field in fields:
+                matrices[field][ticker] = retry[field][ticker]
+
+    still_missing = [
+        ticker
+        for ticker in requested
+        if any(
+            ticker not in matrices[field]
+            or matrices[field][ticker].dropna().empty
+            for field in fields
+        )
+    ]
+    if still_missing:
+        raise RuntimeError(
+            "Adjusted OHLC data remained incomplete after three retries: "
+            + ", ".join(still_missing)
+        )
+
+    ordered = []
+    for field in fields:
+        matrix = matrices[field]
+        matrix.index = pd.to_datetime(matrix.index).tz_localize(None)
+        ordered.append(matrix.reindex(columns=requested).sort_index())
+    return tuple(ordered)  # type: ignore[return-value]
+
+
 def load_market_data_snapshot(
     tickers: list[str],
     start: str,
